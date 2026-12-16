@@ -1,0 +1,8 @@
+{
+  "name": "proservice-bot-administrator",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "assemblyai": "^4.44.1"
+  }
+}

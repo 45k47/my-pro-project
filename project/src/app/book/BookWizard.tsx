@@ -100,9 +100,13 @@ export default function BookWizard({
     setSlot(null);
     setSlots([]);
     if (!service || !master || !date) return;
+    setLoadError(null);
     setLoadingSlots(true);
     fetch(`/api/availability?masterId=${master.id}&serviceId=${service.id}&date=${date}`)
-      .then((r) => r.json())
+      .then((response) => {
+        if (!response.ok) throw new Error("Не удалось загрузить свободное время");
+        return response.json();
+      })
       .then(setSlots)
       .catch(() => setLoadError("Не удалось загрузить свободное время"))
       .finally(() => setLoadingSlots(false));

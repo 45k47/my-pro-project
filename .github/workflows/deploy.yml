@@ -12,6 +12,7 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
     concurrency: render-main
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
       - name: Check current main
@@ -19,20 +20,34 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - name: Trigger Render deploy
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            project/package-lock.json
+            bot_administrator/package-lock.json
+      - name: Check application and bot
+        run: |
+          npm ci --prefix project --include=dev
+          npm ci --prefix bot_administrator --omit=dev
+          (cd project && npx --no-install prisma generate && npx --no-install tsc --noEmit --incremental false)
+          ./project/node_modules/.bin/tsc --noEmit --strict --skipLibCheck --module NodeNext --allowImportingTsExtensions --types node --typeRoots ./project/node_modules/@types bot_administrator/bot.mts
+      - name: Deploy and verify webhook
         shell: bash
         env:
+          GITHUB_ACTIONS_TOKEN: ${{ github.token }}
           RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          APP_API_URL: ${{ secrets.APP_API_URL }}
+          APP_API_KEY: ${{ secrets.APP_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ASSEMBLYAI_API_KEY: ${{ secrets.ASSEMBLYAI_API_KEY }}
         run: |
           if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
             echo "Skipping ${GITHUB_SHA}: main already points to a newer commit."
             exit 0
           fi
-          : "${RENDER_DEPLOY_HOOK_URL:?Set the RENDER_DEPLOY_HOOK_URL repository secret}"
-          status=$(curl --fail --silent --show-error --max-time 30 --request POST \
-            --output /dev/null --write-out '%{http_code}' \
-            -- "${RENDER_DEPLOY_HOOK_URL}&ref=${GITHUB_SHA}")
-          case "$status" in
-            200|202) echo "Render accepted commit ${GITHUB_SHA} (HTTP ${status})." ;;
-            *) echo "::error::Render Deploy Hook returned HTTP ${status}."; exit 1 ;;
-          esac
+          node .github/scripts/deploy-render.mjs

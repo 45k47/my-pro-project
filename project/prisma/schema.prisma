@@ -80,3 +80,14 @@ enum BookingStatus {
   CANCELLED
   DONE
 }
+
+/// Состояние доставки ответа при повторных вызовах Telegram webhook.
+model TelegramWebhookUpdate {
+  id         String    @id
+  leaseUntil DateTime  @default(now())
+  replyText  String?
+  completed  Boolean   @default(false)
+  sentAt     DateTime?
+
+  @@index([sentAt])
+}
