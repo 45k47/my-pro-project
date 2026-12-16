@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build and framework output
+.next/
+out/
+build/
+
+# Temporary files
+tmp/
+.tmp/
+*.tmp
+*.temp
+*.swp
+*.swo
+.DS_Store
+
+# Environment files: keep only templates
+.env*
+!.env.example
+
+# Logs and local tooling output
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.tsbuildinfo
