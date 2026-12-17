@@ -8,10 +8,11 @@
     "build": "next build",
     "start": "next start",
     "build:render": "prisma generate && next build",
-    "start:render": "prisma db execute --file prisma/telegram-webhook.sql --schema prisma/schema.prisma && next start --hostname 0.0.0.0",
+    "start:render": "prisma db execute --file prisma/telegram-webhook.sql --schema prisma/schema.prisma && npm run db:seed:if-empty && next start --hostname 0.0.0.0",
     "lint": "next lint",
     "db:push": "prisma db push",
     "db:seed": "prisma db seed",
+    "db:seed:if-empty": "tsx prisma/seed.ts --if-empty",
     "db:reset": "prisma db push --force-reset && prisma db seed",
     "db:studio": "prisma studio"
   },
