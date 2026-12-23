@@ -1,7 +1,7 @@
 import {
   BitrixWriteRejectedError, type BitrixLead, type LeadFields, type LeadStage,
   type createBitrixLeadAdapter,
-} from "../integrations/bitrix/index.mts";
+} from "../integrations/bitrix/index.ts";
 import type { CrmOutbox, LeadIntent, LeadJob } from "./crm-outbox.ts";
 
 type LeadAdapter = ReturnType<typeof createBitrixLeadAdapter>;

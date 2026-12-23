@@ -18,5 +18,5 @@
 
 ## Работа с Битрикс24
 
-- Для CRM используй общий `BitrixClient` из `integrations/bitrix/bitrix_transport.py`. В коде бота вызывай TypeScript-адаптер из `integrations/bitrix/index.mts`. Вебхук `BITRIX_WEBHOOK_URL` берётся из `bot_administrator/.env` или окружения сервера. Сохраняй классический режим CRM и используй существующие стадии и стандартные поля.
+- Для CRM используй общий `BitrixClient` из `integrations/bitrix/bitrix_transport.py`. В коде бота вызывай TypeScript-адаптер из `integrations/bitrix/index.ts`. Вебхук `BITRIX_WEBHOOK_URL` берётся из `bot_administrator/.env` или окружения сервера. Сохраняй классический режим CRM и используй существующие стадии и стандартные поля.
 - Удаляй данные в Битрикс24 только после явного подтверждения пользователя. При неподтверждённой записи сперва перечитай лид или проверь внешний ID.

@@ -1,6 +1,6 @@
 import { loadAssistant, type ChatMessage } from "./assistant.ts";
 import { createVoiceTranscriber } from "./voice-transcription.ts";
-import { createBitrixLeadAdapter } from "../integrations/bitrix/index.mts";
+import { createBitrixLeadAdapter } from "../integrations/bitrix/index.ts";
 import type { CrmOutbox, LeadIntent } from "./crm-outbox.ts";
 import { createCrmSync } from "./crm-sync.ts";
 import { readLeadDialogue, type LeadTelegramContact, type LeadTelegramUser } from "./lead-dialogue.ts";

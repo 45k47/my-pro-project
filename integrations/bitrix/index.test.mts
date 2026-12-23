@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { BitrixWriteRejectedError, createBitrixLeadAdapter } from "./index.mts";
+import { BitrixWriteRejectedError, createBitrixLeadAdapter } from "./index.ts";
 
 test("rejects unsafe numeric IDs before invoking the bridge", async () => {
   const adapter = createBitrixLeadAdapter("unused", {});

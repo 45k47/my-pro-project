@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { BitrixWriteRejectedError, type BitrixLead, type LeadFields } from "../integrations/bitrix/index.mts";
+import { BitrixWriteRejectedError, type BitrixLead, type LeadFields } from "../integrations/bitrix/index.ts";
 import { createFileCrmOutbox, type LeadIntent } from "./crm-outbox.ts";
 import { createCrmSync } from "./crm-sync.ts";
 

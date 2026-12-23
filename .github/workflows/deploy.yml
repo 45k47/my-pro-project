@@ -33,11 +33,12 @@ jobs:
           npm ci --prefix project --include=dev
           npm ci --prefix bot_administrator --omit=dev
           (cd project && npx --no-install prisma generate && npx --no-install tsc --noEmit --incremental false)
-          ./project/node_modules/.bin/tsc --noEmit --strict --skipLibCheck --module NodeNext --allowImportingTsExtensions --types node --typeRoots ./project/node_modules/@types bot_administrator/bot.mts integrations/bitrix/index.mts
+          ./project/node_modules/.bin/tsc --noEmit --strict --skipLibCheck --module NodeNext --allowImportingTsExtensions --types node --typeRoots ./project/node_modules/@types bot_administrator/bot.mts integrations/bitrix/index.ts
           python3 -B -m unittest discover -s integrations/bitrix -q
           node --experimental-strip-types --test integrations/bitrix/index.test.mts
           (cd project && node --import tsx --test ../bot_administrator/*.test.ts)
           python3 -B integrations/bitrix/bridge.py --check
+          npm --prefix project run build:render
       - name: Deploy and verify webhook
         shell: bash
         env:
