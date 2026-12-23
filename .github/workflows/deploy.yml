@@ -33,7 +33,11 @@ jobs:
           npm ci --prefix project --include=dev
           npm ci --prefix bot_administrator --omit=dev
           (cd project && npx --no-install prisma generate && npx --no-install tsc --noEmit --incremental false)
-          ./project/node_modules/.bin/tsc --noEmit --strict --skipLibCheck --module NodeNext --allowImportingTsExtensions --types node --typeRoots ./project/node_modules/@types bot_administrator/bot.mts
+          ./project/node_modules/.bin/tsc --noEmit --strict --skipLibCheck --module NodeNext --allowImportingTsExtensions --types node --typeRoots ./project/node_modules/@types bot_administrator/bot.mts integrations/bitrix/index.mts
+          python3 -B -m unittest discover -s integrations/bitrix -q
+          node --experimental-strip-types --test integrations/bitrix/index.test.mts
+          (cd project && node --import tsx --test ../bot_administrator/*.test.ts)
+          python3 -B integrations/bitrix/bridge.py --check
       - name: Deploy and verify webhook
         shell: bash
         env:
@@ -45,6 +49,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ASSEMBLYAI_API_KEY: ${{ secrets.ASSEMBLYAI_API_KEY }}
+          BITRIX_WEBHOOK_URL: ${{ secrets.BITRIX_WEBHOOK_URL }}
         run: |
           if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
             echo "Skipping ${GITHUB_SHA}: main already points to a newer commit."

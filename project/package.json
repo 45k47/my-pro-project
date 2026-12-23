@@ -7,7 +7,7 @@
     "bot": "node --import tsx ../bot_administrator/bot.mts",
     "build": "next build",
     "start": "next start",
-    "build:render": "prisma generate && next build",
+    "build:render": "python3 -B ../integrations/bitrix/bridge.py --check && prisma generate && next build",
     "start:render": "prisma db execute --file prisma/telegram-webhook.sql --schema prisma/schema.prisma && npm run db:seed:if-empty && next start --hostname 0.0.0.0",
     "lint": "next lint",
     "db:push": "prisma db push",

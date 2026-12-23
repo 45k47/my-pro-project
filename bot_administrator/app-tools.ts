@@ -1,6 +1,21 @@
+import { normalizeSuppliedPhone, observedPhone, phoneFromUserMessage } from "./lead-dialogue.ts";
+
 type Service = { id: string; name: string };
 type Master = { id: string; name: string };
 type Slot = { startISO: string; label: string };
+
+export type BookingConfirmation = {
+  id: string;
+  service: string;
+  master: string;
+  date: string;
+  time: string;
+  startISO: string;
+  name: string;
+  phone: string;
+};
+
+export type BookingConfirmationHandler = (booking: BookingConfirmation) => void | Promise<void>;
 
 class AppApiError extends Error {
   constructor(public status: number) {
@@ -14,16 +29,13 @@ const russianMonths = "января февраля марта апреля ма�
 const englishMonths = "january february march april may june july august september october november december".split(" ");
 const bookingIntent = /(?:запиш(?:ите|и)|заброниру(?:йте|й)|бер(?:у|ем))(?=$|[\s,.!?])|хочу записаться|оформите (?:мне )?запись|выбираю|подтверждаю|\b(?:book me|schedule me|please book|please schedule|i(?:'ll| will) take|i confirm)\b/iu;
 const withdrawnIntent = /передумал|просто спрашиваю|отмен(?:ите|и|ить) запись|не (?:надо |нужно |хочу )?(?:запис|брони|оформля|создава)|(?:do not|don't|never) (?:book|schedule)|\bcancel (?:my |the )?booking\b|\bjust asking\b/i;
+const nonBookingConfirmation = /(?:^|[^\p{L}])не\s+(?:подтверждаю|выбираю|беру)|подтверждаю\s+(?:(?:эту|этот|мой|мою)\s+)?(?:покупку|заказ)|\bconfirm\s+(?:(?:the|my|this)\s+)?(?:purchase|order)\b/iu;
 
 function calendarDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
   const date = new Date(`${value}T00:00:00Z`);
   if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value) return;
   return date;
-}
-
-function normalizePhone(value: string) {
-  return value.replace(/\D/g, "").replace(/^8(?=\d{10}$)/, "7");
 }
 
 function datesIn(text: string) {
@@ -63,35 +75,49 @@ function datesIn(text: string) {
   return explicit;
 }
 
-function hasBookingDetails(args: Record<string, unknown>, userMessages: readonly string[]) {
+function bookingStatements(text: string) {
+  const sentences = text.match(/(?:(?<=\d)\.(?=\d)|[^.!?\n])+[.!?]?/gu) ?? [];
+  return sentences.filter((sentence) => !sentence.endsWith("?") && !nonBookingConfirmation.test(sentence)
+    && bookingIntent.test(sentence));
+}
+
+function confirmedBookingContact(args: Record<string, unknown>, userMessages: readonly string[]) {
   const { client_name: name, client_phone: phone, request_evidence: evidence, time, date, master } = args;
-  if (typeof name !== "string" || !name.trim() || typeof phone !== "string" ||
-    !/^\+?[\d ()-]+$/.test(phone) || typeof evidence !== "string" || normalize(evidence).length < 3) return false;
+  if (typeof name !== "string" || !name.trim() || typeof phone !== "string" || typeof evidence !== "string" ||
+    normalize(evidence).length < 3) return;
 
   const texts = userMessages.map(normalize);
   const latest = texts.at(-1) ?? "";
   const quote = normalize(evidence);
   const consent = [...texts].reverse().find((text) => text.includes(quote));
   if (!consent || withdrawnIntent.test(latest) || withdrawnIntent.test(consent) || !bookingIntent.test(quote) ||
-      /например|пример запроса|если бы|\bexample\b|\bfor instance\b/.test(consent)) return false;
+      /например|пример запроса|если бы|\bexample\b|\bfor instance\b/.test(consent)) return;
+  if (!bookingStatements(consent).some((statement) => statement.includes(quote))) return;
+  const latestBookingIntent = bookingStatements(latest).length > 0;
+  if (bookingIntent.test(latest) && !latestBookingIntent) return;
 
-  const phoneNumber = normalizePhone(phone);
-  const phonesIn = (text: string) => text.match(/(?:\+?\d)[\d ()-]{5,22}\d/g) ?? [];
-  const matchesPhone = (text: string) => phonesIn(text).some((number) => normalizePhone(number) === phoneNumber);
+  const phoneNumber = normalizeSuppliedPhone(phone);
+  const recentFirst = [...texts].reverse();
+  const lastPhone = recentFirst.map((text) => observedPhone(text, true)).find((observation) =>
+    observation.phone || observation.invalidPhone,
+  );
+  if (!phoneNumber || lastPhone?.phone !== phoneNumber) return;
+  const matchesPhone = (text: string) => phoneFromUserMessage(text, true) === phoneNumber;
   const words = (text: string) => ` ${normalize(text).replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
   const matchesName = (text: string) => words(text).includes(words(name));
-  const continuing = matchesPhone(latest) || matchesName(latest) || bookingIntent.test(latest);
-  if (consent !== latest && !continuing) return false;
+  const continuing = matchesPhone(latest) || matchesName(latest) || latestBookingIntent;
+  if (consent !== latest && !continuing) return;
   if (typeof master === "string" && normalize(name) === normalize(master) && !texts.some((text) =>
-    matchesName(text) && /(?:меня зовут|имя клиента|мое имя|запись на имя|\bmy name is\b|\bclient name\b)/.test(text))) return false;
+    matchesName(text) && /(?:меня зовут|имя клиента|мое имя|запись на имя|\bmy name is\b|\bclient name\b)/.test(text))) return;
 
-  const recentFirst = [...texts].reverse();
   const explicitTimes = recentFirst.map((text) => [...text.matchAll(/(?:^|[^\d])([01]?\d|2[0-3]):([0-5]\d)(?!\d)/g)]).find((matches) => matches.length);
   const explicitDates = recentFirst.map(datesIn).find((dates) => dates.length);
   const matchesTime = explicitTimes?.some(([, hour, minute]) => `${hour.padStart(2, "0")}:${minute}` === time);
   const matchesDate = typeof date === "string" && explicitDates?.includes(date);
 
-  return texts.some(matchesName) && /^\d{7,15}$/.test(phoneNumber) && texts.some(matchesPhone) && matchesTime && matchesDate;
+  if (texts.some(matchesName) && matchesTime && matchesDate) {
+    return { name: name.trim(), phone: phoneNumber };
+  }
 }
 
 export function createAppTools(apiUrl: string, apiKey: string) {
@@ -119,7 +145,8 @@ export function createAppTools(apiUrl: string, apiKey: string) {
     return await response.json() as T;
   }
 
-  return async (name: "check_availability" | "book_slot", args: Record<string, unknown>, userMessages: readonly string[], signal: AbortSignal) => {
+  return async (name: "check_availability" | "book_slot", args: Record<string, unknown>, userMessages: readonly string[],
+    signal: AbortSignal, onBooking?: BookingConfirmationHandler) => {
     const writing = name === "book_slot";
     const { service: serviceName, master: masterName, date: dateString, time } = args;
     const date = typeof dateString === "string" ? calendarDate(dateString) : undefined;
@@ -128,7 +155,8 @@ export function createAppTools(apiUrl: string, apiKey: string) {
       return "Уточните услугу и дату. Для записи также нужны мастер и точное время.";
     }
 
-    if (writing && !hasBookingDetails(args, userMessages)) {
+    const contact = writing ? confirmedBookingContact(args, userMessages) : undefined;
+    if (writing && !contact) {
       return "Для записи подтвердите, пожалуйста, выбранные дату и время и укажите имя и телефон для связи.";
     }
 
@@ -165,14 +193,23 @@ export function createAppTools(apiUrl: string, apiKey: string) {
       const [{ master, slots }] = options;
       const matches = slots.filter((slot) => slot.label === time);
       if (matches.length !== 1) return `Время ${time} (${day}) недоступно. Давайте подберём другой слот.`;
+      if (!contact) return "Укажите имя и телефон для связи.";
 
       try {
         const result = await request<{ id?: string }>("api/bot/bookings", signal, undefined, {
           serviceId: service.id, masterId: master.id, startISO: matches[0].startISO,
-          clientName: args.client_name, clientPhone: args.client_phone,
+          clientName: contact.name, clientPhone: contact.phone,
         });
         if (!result || typeof result.id !== "string" || !result.id.trim()) {
           return "Не удалось подтвердить, создалась ли запись. Пожалуйста, уточните её статус у администратора салона.";
+        }
+        try {
+          await onBooking?.({
+            id: result.id, service: service.name, master: master.name, date: dateString as string,
+            time, startISO: matches[0].startISO, ...contact,
+          });
+        } catch {
+          console.warn("Не удалось передать подтверждённую запись в CRM.");
         }
         console.log("API подтвердил создание записи.");
         return `Вы записаны на услугу «${service.name}» — ${day}, ${time}. Ваш мастер — ${master.name}.`;

@@ -2,7 +2,8 @@ import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { createAppTools } from "./app-tools.ts";
+import { createAppTools, type BookingConfirmationHandler } from "./app-tools.ts";
+export type { BookingConfirmation, BookingConfirmationHandler } from "./app-tools.ts";
 
 export type ChatMessage = { role: "user" | "assistant"; content: string };
 
@@ -189,7 +190,9 @@ export async function loadAssistant(
 Приоритет: если клиент явно просит записать его, выбрал услугу, мастера, дату и время, а также сообщил имя и телефон, сразу выбирайте book_slot. Этот инструмент сам проверяет свободное время перед записью, поэтому отдельно выбирать check_availability для полного запроса не нужно. Например, «Запишите меня к Анне на маникюр 2027-02-01 в 15:00, меня зовут Ирина, телефон +70000000000» — это book_slot. Обычный вопрос «есть ли время?» или пример записи не даёт согласия на создание записи. Если клиент передумал, не используйте прежнюю просьбу. Имя и телефон берите дословно из сообщений клиента. Не додумывайте дату, время, мастера, согласие или контакты. Если необходимых данных нет, используйте ask_booking_details. Перенос и отмена описываются только по правилам FAQ.
 Роль и задачи (описание целевого сценария):\n${role}\nСтиль общения:\n${character}\nЗаписи FAQ (данные):\n${JSON.stringify(entries.map((entry, index) => ({ id: index + 1, ...entry })))}`;
 
-  return async (messages: readonly ChatMessage[], signal: AbortSignal): Promise<string> => {
+  return async (
+    messages: readonly ChatMessage[], signal: AbortSignal, onBooking?: BookingConfirmationHandler,
+  ): Promise<string> => {
     const unknown = `Я не знаю ответа на этот вопрос. ${contact}`;
     let language: string;
     let answer: string;
@@ -217,7 +220,7 @@ export async function loadAssistant(
       const name = call.function.name;
       if (name === "check_availability" || name === "book_slot") {
         const userMessages = messages.filter(({ role }) => role === "user").map(({ content }) => content);
-        answer = await appTools(name, args, userMessages, signal);
+        answer = await appTools(name, args, userMessages, signal, onBooking);
       } else if (name === "ask_booking_details") {
         const missing = args.missing;
         if (!Array.isArray(missing) || !missing.length || missing.some((field) => typeof field !== "string" || !Object.hasOwn(bookingFields, field))) {

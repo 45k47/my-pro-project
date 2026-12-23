@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { telegramWebhookSecret } from "../../bot_administrator/webhook-secret.mjs";
 
 const renderBase = "https://api.render.com/v1";
-const runtimeKeys = ["APP_API_URL", "APP_API_KEY", "TELEGRAM_BOT_TOKEN", "OPENROUTER_API_KEY", "ASSEMBLYAI_API_KEY"];
+const runtimeKeys = ["APP_API_URL", "APP_API_KEY", "TELEGRAM_BOT_TOKEN", "OPENROUTER_API_KEY", "ASSEMBLYAI_API_KEY", "BITRIX_WEBHOOK_URL"];
 const errorStates = new Set(["deactivated", "build_failed", "update_failed", "canceled", "pre_deploy_failed"]);
 
 function checkedUrl(value, label) {
@@ -116,10 +116,29 @@ async function main() {
   if (!live) throw new Error("Render did not finish this deploy within 20 minutes.");
 
   const webhookUrl = new URL("/api/telegram/webhook", origin);
-  const ready = await json(await request(webhookUrl, "Webhook health", {
+  const healthUrl = new URL(webhookUrl);
+  healthUrl.searchParams.set("check", "crm");
+  const ready = await json(await request(healthUrl, "Webhook and CRM health", {
     headers: { Authorization: `Bearer ${process.env.APP_API_KEY}` },
-  }), "Webhook health");
-  if (!ready.ready || ready.commit !== commitId) throw new Error("Webhook health does not report the new live commit.");
+  }), "Webhook and CRM health");
+  if (ready.ready !== true || ready.commit !== commitId) throw new Error("Webhook health does not report the new live commit.");
+  if (ready.crmReady !== true || !Number.isSafeInteger(ready.crmPending) || ready.crmPending < 0) {
+    throw new Error("Webhook health does not confirm the working CRM stage and durable queue.");
+  }
+  console.log(`CRM stage is ready; ${ready.crmPending} pending operation(s) in the durable queue.`);
+
+  const unauthenticated = await request(healthUrl, "CRM health authorization check", {}, [401]);
+  await unauthenticated.body?.cancel().catch(() => {});
+
+  const privatePaths = [
+    "/.env", "/.env.local", "/bot_administrator/.env", "/.state/bitrix", "/bot_administrator/.state/bitrix",
+  ];
+  await Promise.all(privatePaths.map(async (path) => {
+    const result = await request(new URL(path, origin), `Private path check ${path}`, {}, [403, 404]);
+    await result.body?.cancel().catch(() => {});
+  }));
+  console.log("Private environment and CRM queue paths are not served publicly.");
+
   const services = await json(await request(new URL("/api/services", origin), "Application API check"), "Application API check");
   if (!Array.isArray(services)) throw new Error("Application API did not return a service list.");
 

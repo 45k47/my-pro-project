@@ -10,6 +10,7 @@ build/
 # Temporary files
 tmp/
 .tmp/
+/bot_administrator/.state/
 *.tmp
 *.temp
 *.swp

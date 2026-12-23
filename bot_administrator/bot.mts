@@ -3,7 +3,8 @@ import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { parseEnv } from "node:util";
-import { createTelegramBot, POLL_SECONDS, readBotConfig, TelegramError, type PreparedTelegramReply, type TelegramUpdate } from "./telegram-runtime.ts";
+import { CrmOutboxError, createTelegramBot, POLL_SECONDS, readBotConfig, TelegramError, type PreparedTelegramReply, type TelegramUpdate } from "./telegram-runtime.ts";
+import { createFileCrmOutbox } from "./crm-outbox.ts";
 
 const shutdown = new AbortController();
 process.once("SIGINT", () => shutdown.abort());
@@ -28,7 +29,8 @@ async function runBot(bot: Awaited<ReturnType<typeof createTelegramBot>>) {
       });
       for (const update of updates) {
         if (pending?.updateId !== update.update_id) {
-          pending = { updateId: update.update_id, reply: await bot.prepare(update) };
+          const reply = await bot.withUser(update, () => bot.prepare(update));
+          pending = { updateId: update.update_id, reply };
         }
         if (pending.reply) await bot.send(pending.reply);
         pending = undefined;
@@ -36,6 +38,11 @@ async function runBot(bot: Awaited<ReturnType<typeof createTelegramBot>>) {
       }
     } catch (error) {
       if (shutdown.signal.aborted) return;
+      if (error instanceof CrmOutboxError) {
+        console.warn("Очередь Bitrix24 временно недоступна. Повторяю обработку сообщения.");
+        await delay(2_000, undefined, { signal: shutdown.signal });
+        continue;
+      }
       if (!(error instanceof TelegramError)) throw error;
       if (error.status > 0 && error.status < 500 && error.status !== 429) throw error;
       console.warn("Telegram временно недоступен. Повторяю запрос.");
@@ -58,8 +65,15 @@ async function main() {
   if (!credentials.assemblyKey) console.warn("Для голосовых сообщений настройте ASSEMBLYAI_API_KEY в .env бота.");
 
   try {
-    const bot = await createTelegramBot(credentials, dirname(fileURLToPath(import.meta.url)), shutdown.signal);
-    await runBot(bot);
+    const botDirectory = dirname(fileURLToPath(import.meta.url));
+    const bot = await createTelegramBot(credentials, botDirectory, shutdown.signal,
+      credentials.bitrixWebhook ? createFileCrmOutbox(botDirectory) : undefined);
+    const stopRecovery = bot.startCrmRecovery();
+    try {
+      await runBot(bot);
+    } finally {
+      stopRecovery();
+    }
   } catch (error) {
     if (shutdown.signal.aborted) return;
     const status = error instanceof TelegramError ? error.status : undefined;

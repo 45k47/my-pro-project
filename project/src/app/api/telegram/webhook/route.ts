@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { createTelegramBot, readBotConfig, type TelegramUpdate } from "@bot/telegram-runtime.ts";
 import { telegramWebhookSecret } from "@bot/webhook-secret.mjs";
 import { botApiAuthError } from "@/lib/bot-api-auth";
+import { createPostgresCrmOutbox } from "@/lib/crm-outbox";
 import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
@@ -13,7 +14,13 @@ const leaseMilliseconds = 5 * 60_000;
 let bot: ReturnType<typeof createTelegramBot> | undefined;
 
 function getBot(config: ReturnType<typeof readBotConfig>) {
-  bot ??= createTelegramBot(config, resolve(process.cwd(), "../bot_administrator"), new AbortController().signal)
+  bot ??= createTelegramBot(
+    config, resolve(process.cwd(), "../bot_administrator"), new AbortController().signal,
+    config.bitrixWebhook ? createPostgresCrmOutbox() : undefined,
+  ).then((instance) => {
+    instance.startCrmRecovery();
+    return instance;
+  })
     .catch((error) => {
       bot = undefined;
       throw error;
@@ -32,13 +39,22 @@ export async function GET(request: Request) {
   try {
     const config = readBotConfig(process.env);
     if (!config.assemblyKey) return unavailable();
-    await getBot(config);
+    const activeBot = await getBot(config);
+    const checkCrm = new URL(request.url).searchParams.get("check") === "crm";
     const latest = await prisma.telegramWebhookUpdate.findFirst({
       where: { sentAt: { not: null } },
       orderBy: { sentAt: "desc" },
       select: { sentAt: true },
     });
-    return NextResponse.json({ ready: true, commit: process.env.RENDER_GIT_COMMIT ?? null, lastReplyAt: latest?.sentAt ?? null });
+    const status = { ready: true, commit: process.env.RENDER_GIT_COMMIT ?? null, lastReplyAt: latest?.sentAt ?? null };
+    if (!checkCrm) return NextResponse.json(status);
+
+    const botId = config.token.split(":", 1)[0];
+    const [crmReady, crmPending] = await Promise.all([
+      activeBot.checkCrmReady(),
+      prisma.telegramCrmJob.count({ where: { botId, completed: false } }),
+    ]);
+    return NextResponse.json({ ...status, crmReady, crmPending });
   } catch {
     return unavailable();
   }
@@ -78,25 +94,29 @@ export async function POST(request: Request) {
     claimed = true;
 
     const activeBot = await getBot(readBotConfig(process.env));
-    const claimedReceipt = await prisma.telegramWebhookUpdate.findUniqueOrThrow({ where: { id } });
-    const reply = claimedReceipt.replyText === null
-      ? await activeBot.prepare(update)
-      : { chatId: update.message.chat.id, text: claimedReceipt.replyText };
-    let sentAt: Date | undefined;
-    if (reply) {
-      const prepared = await prisma.telegramWebhookUpdate.updateMany({
-        where: { id, leaseUntil, completed: false },
-        data: { replyText: reply.text },
-      });
-      if (prepared.count !== 1 || Date.now() >= leaseUntil.getTime()) return unavailable();
-      if (await activeBot.send(reply)) sentAt = new Date();
-    }
+    const chatId = update.message.chat.id;
+    return await activeBot.withUser(update, async () => {
+      const claimedReceipt = await prisma.telegramWebhookUpdate.findUniqueOrThrow({ where: { id } });
+      if (Date.now() >= leaseUntil.getTime()) return unavailable();
+      const reply = claimedReceipt.replyText === null
+        ? await activeBot.prepare(update)
+        : { chatId, text: claimedReceipt.replyText };
+      let sentAt: Date | undefined;
+      if (reply) {
+        const prepared = await prisma.telegramWebhookUpdate.updateMany({
+          where: { id, leaseUntil, completed: false },
+          data: { replyText: reply.text },
+        });
+        if (prepared.count !== 1 || Date.now() >= leaseUntil.getTime()) return unavailable();
+        if (await activeBot.send(reply)) sentAt = new Date();
+      }
 
-    const finished = await prisma.telegramWebhookUpdate.updateMany({
-      where: { id, leaseUntil, completed: false },
-      data: { completed: true, replyText: null, sentAt },
+      const finished = await prisma.telegramWebhookUpdate.updateMany({
+        where: { id, leaseUntil, completed: false },
+        data: { completed: true, replyText: null, sentAt },
+      });
+      return finished.count === 1 ? NextResponse.json({ ok: true }) : unavailable();
     });
-    return finished.count === 1 ? NextResponse.json({ ok: true }) : unavailable();
   } catch {
     if (claimed) {
       await prisma.telegramWebhookUpdate.updateMany({ where: { id, leaseUntil }, data: { leaseUntil: new Date() } }).catch(() => {});

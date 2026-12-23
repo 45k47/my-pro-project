@@ -91,3 +91,22 @@ model TelegramWebhookUpdate {
 
   @@index([sentAt])
 }
+
+/// Очередь операций CRM. Состояние сохраняется до вызова Битрикс24.
+model TelegramCrmJob {
+  id        String  @id
+  botId     String
+  userId    String
+  updateId  BigInt
+  completed Boolean @default(false)
+  job       Json
+
+  @@index([botId, completed, userId, updateId])
+}
+
+/// Временная блокировка операций одного пользователя между процессами.
+model TelegramCrmUserLease {
+  id         String   @id
+  owner      String
+  leaseUntil DateTime @db.Timestamptz(3)
+}
